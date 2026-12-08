@@ -120,7 +120,7 @@ const WORKER_SETTING_KEYS = {
 export class WorkersController {
   constructor(
     private readonly workers: WorkersService,
-    private readonly commissions: CommissionService,
+    private readonly commissionService: CommissionService,
     private readonly settings: SettingsService,
   ) {}
 
@@ -249,7 +249,7 @@ export class WorkersController {
   @HttpCode(200)
   @Roles("ADMIN")
   async lockCity(@Param("id") id: string, @CurrentUser() user: AuthUser) {
-    await this.commissions.lockCity(id, user.id);
+    await this.commissionService.lockCity(id, user.id);
     return { locked: true };
   }
 
@@ -257,7 +257,7 @@ export class WorkersController {
   @HttpCode(200)
   @Roles("ADMIN")
   async unlockCity(@Param("id") id: string, @CurrentUser() user: AuthUser) {
-    await this.commissions.unlockCity(id, user.id);
+    await this.commissionService.unlockCity(id, user.id);
     return { unlocked: true };
   }
 
