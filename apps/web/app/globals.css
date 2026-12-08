@@ -1,0 +1,293 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-cream text-ink font-sans antialiased overflow-x-clip;
+  }
+  input[type="range"] {
+    accent-color: #c9a23f;
+  }
+}
+
+@layer components {
+  .container-site {
+    @apply mx-auto w-full max-w-site px-5 md:px-8;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-6 py-3 font-semibold transition-all duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold active:scale-[0.97];
+  }
+  .btn-gold {
+    @apply btn bg-gold text-night hover:-translate-y-0.5 hover:bg-gold-light hover:shadow-[0_10px_30px_-10px_rgba(201,162,63,0.7)];
+  }
+  .btn-emerald {
+    @apply btn bg-emerald text-white hover:-translate-y-0.5 hover:bg-emerald-deep;
+  }
+  .btn-outline {
+    @apply btn border-[1.5px] border-emerald text-emerald hover:bg-emerald hover:text-white;
+  }
+  .btn-ghost-gold {
+    @apply btn border-[1.5px] border-gold-light text-gold-light hover:-translate-y-0.5 hover:bg-gold-light hover:text-night;
+  }
+  .card {
+    @apply rounded-lg border-[1.5px] border-sand bg-white p-6;
+  }
+  .input {
+    @apply w-full min-w-0 rounded-lg border border-[#D8CDAE] bg-white px-3.5 py-3 text-ink transition-colors placeholder:text-muted/70 focus:border-gold focus:outline-none focus:ring-2 focus:ring-gold/30;
+  }
+  .section-title {
+    @apply font-serif text-3xl font-semibold md:text-4xl;
+  }
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-[0.2em] text-gold;
+  }
+  .chip {
+    @apply rounded-full border-[1.5px] px-3.5 py-1.5 text-sm font-semibold transition-colors;
+  }
+}
+
+/* ───── Scroll reveal (see components/Reveal.tsx) ───── */
+.reveal {
+  opacity: 0;
+  transform: translateY(28px);
+  transition:
+    opacity 0.7s ease,
+    transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+.reveal[data-variant="left"] {
+  transform: translateX(-48px);
+}
+.reveal[data-variant="right"] {
+  transform: translateX(48px);
+}
+.reveal[data-variant="zoom"] {
+  transform: scale(0.92);
+}
+.reveal[data-variant="blur"] {
+  transform: translateY(16px);
+  filter: blur(8px);
+  transition:
+    opacity 0.8s ease,
+    transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
+    filter 0.8s ease;
+}
+.reveal.is-visible[data-variant] {
+  transform: none;
+  filter: none;
+}
+
+/* ───── Announcement bar marquee ───── */
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.marquee-track {
+  animation: marquee 80s linear infinite;
+}
+.marquee:hover .marquee-track {
+  animation-play-state: paused;
+}
+
+/* ───── How it works: line draws, steps light up ───── */
+.hiw-line {
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 2s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.hiw-line-v {
+  transform: scaleY(0);
+  transform-origin: top;
+  transition: transform 2s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.hiw.is-visible .hiw-line {
+  transform: scaleX(1);
+}
+.hiw.is-visible .hiw-line-v {
+  transform: scaleY(1);
+}
+.hiw-dot {
+  transform: scale(0.6);
+  opacity: 0.4;
+  transition:
+    transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.4s ease,
+    background-color 0.4s ease,
+    color 0.4s ease;
+}
+.hiw.is-visible .hiw-dot {
+  transform: scale(1);
+  opacity: 1;
+}
+.hiw-text {
+  opacity: 0;
+  transform: translateY(16px);
+  transition:
+    opacity 0.6s ease,
+    transform 0.6s ease;
+}
+.hiw.is-visible .hiw-text {
+  opacity: 1;
+  transform: none;
+}
+
+/* ───── Scroll progress bar ───── */
+.scroll-progress {
+  transform-origin: left;
+}
+
+/* ───── Hover lift + light sweep on cards ───── */
+.lift {
+  transition:
+    transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 0.35s ease;
+}
+.lift:hover {
+  transform: translateY(-8px);
+  box-shadow: 0 24px 50px -24px rgba(4, 42, 30, 0.55);
+}
+.sheen {
+  position: relative;
+  overflow: hidden;
+}
+.sheen::after {
+  content: "";
+  position: absolute;
+  inset: -50% auto -50% -60%;
+  width: 40%;
+  transform: translateX(-120%) rotate(20deg);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.55),
+    transparent
+  );
+  pointer-events: none;
+}
+.sheen:hover::after {
+  transform: translateX(520%) rotate(20deg);
+  transition: transform 0.9s ease;
+}
+
+/* ───── Gold pieces float gently ───── */
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+.animate-float {
+  animation: float 5s ease-in-out infinite;
+}
+
+/* ───── QR scanner line ───── */
+@keyframes scan {
+  0%,
+  100% {
+    top: 6%;
+  }
+  50% {
+    top: 90%;
+  }
+}
+.scan-line {
+  animation: scan 2.6s ease-in-out infinite;
+}
+
+/* ───── Hero text entrance ───── */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  opacity: 0;
+  animation: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+/* ───── Gold text shimmer for one highlighted word ───── */
+@keyframes shimmer {
+  to {
+    background-position: 200% center;
+  }
+}
+.gold-shimmer {
+  background: linear-gradient(90deg, #e2c26a 20%, #fff4cc 40%, #e2c26a 60%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 4s linear infinite;
+}
+
+/* ───── FAQ accordion ───── */
+details > summary {
+  list-style: none;
+  cursor: pointer;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+details[open] .faq-icon {
+  transform: rotate(45deg);
+}
+
+/* Respect people who turn off animations */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .marquee {
+    overflow-x: auto;
+  }
+  .marquee-track {
+    animation: none;
+  }
+  .hiw-line,
+  .hiw-line-v,
+  .hiw-dot,
+  .hiw-text {
+    transform: none;
+    opacity: 1;
+    transition: none;
+  }
+  .reveal,
+  .reveal[data-variant],
+  .rise {
+    filter: none;
+    opacity: 1;
+    transform: none;
+    transition: none;
+    animation: none;
+  }
+  .animate-float,
+  .scan-line,
+  .gold-shimmer {
+    animation: none;
+  }
+  .lift:hover {
+    transform: none;
+  }
+  .sheen::after {
+    display: none;
+  }
+}

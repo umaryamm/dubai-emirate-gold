@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: deg
+      POSTGRES_PASSWORD: deg_local_password
+      POSTGRES_DB: dubai_emirate_gold
+    ports:
+      - "5432:5432"
+    volumes:
+      - deg_pgdata:/var/lib/postgresql/data
+
+volumes:
+  deg_pgdata:

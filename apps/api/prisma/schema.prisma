@@ -1,0 +1,620 @@
+// Dubai Emirate Gold — database schema
+// Money is stored in PKR as Decimal(14,2); gold weight in grams as Decimal(18,3).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Users and access ─────────────────────────
+
+enum Role {
+  CUSTOMER
+  INVESTOR
+  WORKER
+  ADMIN
+  STAFF
+}
+
+enum AccountStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum KycStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id               String        @id @default(cuid())
+  role             Role          @default(CUSTOMER)
+  status           AccountStatus @default(ACTIVE)
+  fullName         String
+  dateOfBirth      DateTime      @db.Date
+  mobile           String        @unique
+  mobileVerifiedAt DateTime?
+  email            String?       @unique
+  passwordHash     String
+  country          String        @default("PK")
+  province         String
+  city             String
+  area             String
+  address          String
+  kycStatus        KycStatus     @default(NOT_SUBMITTED)
+  // The worker whose referral code this user signed up with (customers, investors and workers)
+  referredById     String?
+  referredBy       WorkerProfile? @relation("ReferredUsers", fields: [referredById], references: [id])
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  workerProfile   WorkerProfile?    @relation("WorkerUser")
+  investorWallet  InvestorWallet?
+  kycDocuments    KycDocument[]
+  orders          Order[]
+  ownedItems      ProductItem[]     @relation("CurrentOwner")
+  ownership       OwnershipRecord[]
+  transfersOut    Transfer[]        @relation("TransferFrom")
+  transfersIn     Transfer[]        @relation("TransferTo")
+  walletRequests  WalletRequest[]
+  ledgerEntries   LedgerEntry[]
+  auditLogs       AuditLog[]
+  coinRequests    CoinRequest[]
+  staffPermissions String[]         @default([])
+}
+
+model OtpCode {
+  id         String    @id @default(cuid())
+  mobile     String
+  purpose    String // REGISTER | LOGIN | RESET_PASSWORD | TRANSFER | WITHDRAW
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([mobile, purpose])
+}
+
+model KycDocument {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  docType    String // CNIC | PASSPORT
+  docNumber  String
+  frontUrl   String
+  backUrl    String?
+  selfieUrl  String
+  status     KycStatus @default(PENDING)
+  reviewedBy String?
+  reviewNote String?
+  createdAt  DateTime  @default(now())
+}
+
+enum TermsAudience {
+  CUSTOMER
+  WORKER
+}
+
+model TermsDocument {
+  id          String        @id @default(cuid())
+  audience    TermsAudience
+  kind        String // TERMS | POLICY
+  version     Int
+  content     String
+  publishedAt DateTime      @default(now())
+
+  @@unique([audience, kind, version])
+}
+
+// ───────────────────────── Workers and teams ─────────────────────────
+
+enum WorkerStatus {
+  INACTIVE
+  ACTIVE
+  SUSPENDED
+}
+
+enum WorkerRank {
+  WORKER
+  HEAD
+  SUPER_MANAGER
+}
+
+model City {
+  id               String          @id @default(cuid())
+  name             String
+  province         String
+  maxWorkers       Int             @default(0)
+  registrationOpen Boolean         @default(true)
+  waitingListMode  Boolean         @default(true) // when full: true = waiting list, false = block
+  lockedAt         DateTime? // admin locked the city: registration closed, commission released, full teams confirmed
+  workers          WorkerProfile[]
+  salePoints       SalePoint[]
+
+  @@unique([name, province])
+}
+
+model WorkerProfile {
+  id             String       @id @default(cuid())
+  userId         String       @unique
+  user           User         @relation("WorkerUser", fields: [userId], references: [id])
+  referralCode   String       @unique
+  status         WorkerStatus @default(INACTIVE)
+  rank           WorkerRank   @default(WORKER)
+  experience     String?
+  cityId         String
+  city           City         @relation(fields: [cityId], references: [id])
+  onWaitingList  Boolean      @default(false)
+  // Direct head (one level up). A head has at most 5 direct workers.
+  headId         String?
+  head           WorkerProfile?  @relation("Team", fields: [headId], references: [id])
+  teamMembers    WorkerProfile[] @relation("Team")
+  activatedAt    DateTime?
+  activationTxId String?
+  jobConfirmedAt DateTime? // team of 5 complete when the city was locked
+  createdAt      DateTime     @default(now())
+
+  referredUsers User[]       @relation("ReferredUsers")
+  commissions   Commission[]
+  payouts       Payout[]
+  earnings      EarningsWallet?
+  orders        Order[]      @relation("SoldBy")
+}
+
+model EarningsWallet {
+  id        String        @id @default(cuid())
+  workerId  String        @unique
+  worker    WorkerProfile @relation(fields: [workerId], references: [id])
+  pending   Decimal       @default(0) @db.Decimal(14, 2)
+  available Decimal       @default(0) @db.Decimal(14, 2)
+  paidOut   Decimal       @default(0) @db.Decimal(14, 2)
+  updatedAt DateTime      @updatedAt
+}
+
+enum CommissionKind {
+  OWN_SALE
+  TEAM_SALE
+  TEAM_BONUS // extra rate on own sales once the team of 5 is complete
+}
+
+enum CommissionStatus {
+  PENDING
+  AVAILABLE
+  PAID
+  REVERSED
+}
+
+model Commission {
+  id          String           @id @default(cuid())
+  workerId    String
+  worker      WorkerProfile    @relation(fields: [workerId], references: [id])
+  orderId     String
+  order       Order            @relation(fields: [orderId], references: [id])
+  itemId      String?
+  kind        CommissionKind
+  ratePct     Decimal          @db.Decimal(6, 3)
+  baseAmount  Decimal          @db.Decimal(14, 2)
+  amount      Decimal          @db.Decimal(14, 2)
+  status      CommissionStatus @default(PENDING)
+  availableAt DateTime
+  payoutId    String?
+  payout      Payout?          @relation(fields: [payoutId], references: [id])
+  createdAt   DateTime         @default(now())
+
+  @@index([workerId, status])
+}
+
+enum PayoutStatus {
+  REQUESTED
+  APPROVED
+  PAID
+  REJECTED
+}
+
+model Payout {
+  id          String        @id @default(cuid())
+  workerId    String
+  worker      WorkerProfile @relation(fields: [workerId], references: [id])
+  amount      Decimal       @db.Decimal(14, 2)
+  method      String
+  accountInfo String
+  status      PayoutStatus  @default(REQUESTED)
+  reference   String?
+  reviewedBy  String?
+  createdAt   DateTime      @default(now())
+  paidAt      DateTime?
+  commissions Commission[]
+}
+
+// ───────────────────────── Products and ownership ─────────────────────────
+
+enum ProductCategory {
+  BAR
+  COIN
+  JEWELLERY
+}
+
+enum MakingChargeType {
+  FIXED
+  PER_GRAM
+}
+
+model Product {
+  id               String           @id @default(cuid())
+  slug             String           @unique
+  name             String
+  category         ProductCategory
+  description      String           @default("")
+  weightGrams      Decimal          @db.Decimal(18, 3)
+  purity           String // e.g. "999.9"
+  karat            Int // 24, 22, 21, 18
+  dimensions       String?
+  manufacturer     String?
+  makingChargeType MakingChargeType @default(FIXED)
+  makingCharge     Decimal          @default(0) @db.Decimal(14, 2)
+  images           String[]         @default([])
+  isActive         Boolean          @default(true)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  items      ProductItem[]
+  orderItems OrderItem[]
+}
+
+enum ItemStatus {
+  IN_STOCK
+  RESERVED
+  SOLD
+  LOST_STOLEN
+}
+
+// One physical piece with its own serial and QR code
+model ProductItem {
+  id                String     @id @default(cuid())
+  productId         String
+  product           Product    @relation(fields: [productId], references: [id])
+  serialNumber      String     @unique
+  certificateNumber String     @unique
+  qrToken           String     @unique
+  status            ItemStatus @default(IN_STOCK)
+  salePointId       String?
+  salePoint         SalePoint? @relation(fields: [salePointId], references: [id])
+  currentOwnerId    String?
+  currentOwner      User?      @relation("CurrentOwner", fields: [currentOwnerId], references: [id])
+  firstSoldAt       DateTime?
+  // Commission is paid only once, on the first sale from the company
+  commissionSettled Boolean    @default(false)
+  // Owned by the buyer but kept by the company (worker joining coin)
+  inCompanyCustody  Boolean    @default(false)
+  createdAt         DateTime   @default(now())
+
+  ownership  OwnershipRecord[]
+  transfers  Transfer[]
+  scans        ScanLog[]
+  orderItems   OrderItem[]
+  coinRequests CoinRequest[]
+}
+
+enum OwnershipSource {
+  PURCHASE
+  TRANSFER
+  ADMIN
+}
+
+model OwnershipRecord {
+  id       String          @id @default(cuid())
+  itemId   String
+  item     ProductItem     @relation(fields: [itemId], references: [id])
+  ownerId  String
+  owner    User            @relation(fields: [ownerId], references: [id])
+  source   OwnershipSource
+  fromAt   DateTime        @default(now())
+  toAt     DateTime?
+
+  @@index([itemId])
+}
+
+enum TransferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  REVERSED
+}
+
+model Transfer {
+  id         String         @id @default(cuid())
+  itemId     String
+  item       ProductItem    @relation(fields: [itemId], references: [id])
+  fromUserId String
+  fromUser   User           @relation("TransferFrom", fields: [fromUserId], references: [id])
+  toUserId   String
+  toUser     User           @relation("TransferTo", fields: [toUserId], references: [id])
+  status     TransferStatus @default(PENDING)
+  createdAt  DateTime       @default(now())
+  decidedAt  DateTime?
+}
+
+model ScanLog {
+  id        String       @id @default(cuid())
+  code      String
+  itemId    String?
+  item      ProductItem? @relation(fields: [itemId], references: [id])
+  result    String // VERIFIED | NOT_FOUND | LOST_STOLEN
+  ip        String?
+  userAgent String?
+  createdAt DateTime     @default(now())
+
+  @@index([itemId, createdAt])
+}
+
+model SalePoint {
+  id        String        @id @default(cuid())
+  name      String
+  cityId    String
+  city      City          @relation(fields: [cityId], references: [id])
+  address   String
+  lat       Float?
+  lng       Float?
+  phone     String?
+  whatsapp  String?
+  hours     String?
+  photos    String[]      @default([])
+  isActive  Boolean       @default(true)
+  items     ProductItem[]
+  orders    Order[]
+}
+
+// ───────────────────────── Pricing, offers and locks ─────────────────────────
+
+enum RateSource {
+  FEED
+  MANUAL
+}
+
+model GoldRate {
+  id            String     @id @default(cuid())
+  source        RateSource
+  // Base 24K price per gram in PKR, before the company's buy/sell margin
+  pricePerGram  Decimal    @db.Decimal(14, 2)
+  recordedAt    DateTime   @default(now())
+  recordedBy    String?
+
+  @@index([recordedAt])
+}
+
+// Key/value settings: rate margins, charges, commission rates, holding period, etc.
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model FeatureLock {
+  id        String   @id @default(cuid())
+  // "section:investor", "category:COIN", "product:<id>"
+  key       String   @unique
+  locked    Boolean  @default(true)
+  message   String   @default("Coming Soon")
+  updatedAt DateTime @updatedAt
+}
+
+model Offer {
+  id        String   @id @default(cuid())
+  title     String
+  body      String?
+  bannerUrl String?
+  province  String?
+  city      String?
+  area      String?
+  startsAt  DateTime
+  endsAt    DateTime
+  isActive  Boolean  @default(true)
+}
+
+// ───────────────────────── Orders and payments ─────────────────────────
+
+enum OrderType {
+  PURCHASE
+  WORKER_ACTIVATION
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PROCESSING
+  SHIPPED
+  READY_FOR_PICKUP
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum DeliveryMethod {
+  DELIVERY
+  PICKUP
+  COMPANY_CUSTODY // worker joining coin: kept safe by the company until requested
+}
+
+model Order {
+  id             String         @id @default(cuid())
+  number         String         @unique
+  userId         String
+  user           User           @relation(fields: [userId], references: [id])
+  type           OrderType      @default(PURCHASE)
+  status         OrderStatus    @default(PENDING_PAYMENT)
+  deliveryMethod DeliveryMethod @default(DELIVERY)
+  salePointId    String?
+  salePoint      SalePoint?     @relation(fields: [salePointId], references: [id])
+  address        String?
+  city           String?
+  subtotal       Decimal        @db.Decimal(14, 2)
+  deliveryCharge Decimal        @default(0) @db.Decimal(14, 2)
+  serviceCharge  Decimal        @default(0) @db.Decimal(14, 2)
+  tax            Decimal        @default(0) @db.Decimal(14, 2)
+  jobFileCharge  Decimal        @default(0) @db.Decimal(14, 2)
+  total          Decimal        @db.Decimal(14, 2)
+  goldRateUsed   Decimal        @db.Decimal(14, 2)
+  priceLockedUntil DateTime
+  soldByWorkerId String?
+  soldByWorker   WorkerProfile? @relation("SoldBy", fields: [soldByWorkerId], references: [id])
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  items       OrderItem[]
+  payments    Payment[]
+  commissions Commission[]
+}
+
+model OrderItem {
+  id        String       @id @default(cuid())
+  orderId   String
+  order     Order        @relation(fields: [orderId], references: [id])
+  productId String
+  product   Product      @relation(fields: [productId], references: [id])
+  itemId    String?
+  item      ProductItem? @relation(fields: [itemId], references: [id])
+  unitPrice Decimal      @db.Decimal(14, 2)
+}
+
+enum PaymentMethod {
+  JAZZCASH
+  EASYPAISA
+  BANK_TRANSFER
+  CARD
+  WALLET_EARNINGS
+  INVESTOR_CASH
+}
+
+enum PaymentStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+}
+
+model Payment {
+  id            String        @id @default(cuid())
+  orderId       String
+  order         Order         @relation(fields: [orderId], references: [id])
+  method        PaymentMethod
+  accountNumber String?
+  transactionId String?
+  amount        Decimal       @db.Decimal(14, 2)
+  status        PaymentStatus @default(PENDING)
+  gatewayRef    String?
+  confirmedBy   String?
+  confirmedAt   DateTime?
+  createdAt     DateTime      @default(now())
+
+  @@index([transactionId])
+  // The same transaction ID can never be used twice for the same payment method
+  @@unique([method, transactionId])
+}
+
+// ───────────────────────── Investor wallet and ledger ─────────────────────────
+
+model InvestorWallet {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id])
+  cashBalance Decimal  @default(0) @db.Decimal(14, 2)
+  goldGrams   Decimal  @default(0) @db.Decimal(18, 3)
+  updatedAt   DateTime @updatedAt
+}
+
+enum WalletRequestType {
+  DEPOSIT
+  WITHDRAWAL
+}
+
+enum WalletRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model WalletRequest {
+  id            String              @id @default(cuid())
+  userId        String
+  user          User                @relation(fields: [userId], references: [id])
+  type          WalletRequestType
+  amount        Decimal             @db.Decimal(14, 2)
+  method        PaymentMethod
+  accountInfo   String?
+  transactionId String?
+  status        WalletRequestStatus @default(PENDING)
+  reviewedBy    String?
+  createdAt     DateTime            @default(now())
+}
+
+enum LedgerAccount {
+  CASH
+  GOLD
+  EARNINGS
+}
+
+// Every change to a balance is one row, so any balance can be traced
+model LedgerEntry {
+  id           String        @id @default(cuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id])
+  account      LedgerAccount
+  type         String // DEPOSIT | WITHDRAWAL | BUY_GOLD | SELL_GOLD | COMMISSION | PAYOUT | PURCHASE | ADJUSTMENT
+  amount       Decimal       @db.Decimal(18, 3) // signed
+  balanceAfter Decimal       @db.Decimal(18, 3)
+  rate         Decimal?      @db.Decimal(14, 2)
+  refType      String?
+  refId        String?
+  createdAt    DateTime      @default(now())
+
+  @@index([userId, account, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  data      Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+}
+
+// ───────────────────────── Coin custody requests ─────────────────────────
+
+enum CoinRequestStatus {
+  REQUESTED
+  DISPATCHED
+  COLLECTED
+  REJECTED
+}
+
+// A worker asks for their joining coin, which the company has been keeping.
+model CoinRequest {
+  id             String            @id @default(cuid())
+  itemId         String
+  item           ProductItem       @relation(fields: [itemId], references: [id])
+  userId         String
+  user           User              @relation(fields: [userId], references: [id])
+  status         CoinRequestStatus @default(REQUESTED)
+  deliveryMethod DeliveryMethod
+  address        String?
+  city           String?
+  salePointId    String?
+  note           String?
+  createdAt      DateTime          @default(now())
+  handledAt      DateTime?
+  handledBy      String?
+
+  @@index([status, createdAt])
+}
